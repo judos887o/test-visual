@@ -1,0 +1,385 @@
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local SoundService = game:GetService("SoundService")
+local CoreGui = game:GetService("CoreGui")
+
+local lp = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+local Shared = getgenv().SchmecktHubPC or {}
+getgenv().SchmecktHubPC = Shared
+local key = "VisualsTab"
+
+local IS_MOBILE = Shared.Platform == "Mobile" or UserInputService.TouchEnabled
+local SCALE = IS_MOBILE and 0.5 or 1
+
+local function s(v) return math.floor(v * SCALE) end
+
+local CLICK_SOUND_ID = "rbxassetid://100809160609628"
+
+local clickSound = SoundService:FindFirstChild("SchmecktClickSound")
+if not clickSound then
+    clickSound = Instance.new("Sound")
+    clickSound.Name = "SchmecktClickSound"
+    clickSound.SoundId = CLICK_SOUND_ID
+    clickSound.Volume = 0.5
+    clickSound.Parent = SoundService
+end
+
+local function playClick()
+    task.spawn(function()
+        pcall(function() clickSound:Stop() clickSound:Play() end)
+    end)
+end
+
+if Shared.Connections and Shared.Connections[key] then
+    for _, c in pairs(Shared.Connections[key]) do
+        pcall(function() c:Disconnect() end)
+    end
+end
+Shared.Connections = Shared.Connections or {}
+Shared.Connections[key] = {}
+
+local oldOverlay = CoreGui:FindFirstChild("SchmecktESPOverlay")
+if oldOverlay then oldOverlay:Destroy() end
+
+for _, plr in pairs(Players:GetPlayers()) do
+    if plr.Character then
+        local hl = plr.Character:FindFirstChild("SchmecktHighlight")
+        if hl then hl:Destroy() end
+    end
+end
+
+local map = Workspace:FindFirstChild("MAP")
+if map and map:FindFirstChild("Pads") then
+    for _, pad in ipairs(map.Pads:GetChildren()) do
+        local bg = pad:FindFirstChild("SchmecktPadESP")
+        if bg then bg:Destroy() end
+    end
+end
+
+Shared.EspPlayers = Shared.EspPlayers or false
+Shared.TracersEnabled = Shared.TracersEnabled or false
+Shared.EspWeapons = Shared.EspWeapons or false
+Shared.EspFood = Shared.EspFood or false
+
+local COL = {
+    BgMain = Color3.fromRGB(90, 0, 0),
+    BgInner = Color3.fromRGB(120, 0, 0),
+    Card = Color3.fromRGB(135, 0, 0),
+    Card2 = Color3.fromRGB(150, 0, 0),
+    SectionBg = Color3.fromRGB(100, 0, 0),
+    Stroke1 = Color3.fromRGB(255, 110, 110),
+    Stroke2 = Color3.fromRGB(255, 150, 150),
+    Text = Color3.fromRGB(255, 255, 255),
+    DimText = Color3.fromRGB(255, 170, 170),
+    ToggleOff = Color3.fromRGB(175, 50, 120),
+    ToggleOn = Color3.fromRGB(220, 70, 160),
+    Purple = Color3.fromRGB(170, 0, 255),
+}
+
+local function corner(inst, px)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, px or s(10))
+    c.Parent = inst
+    return c
+end
+
+local function strokeUI(inst, color, thickness, transparency)
+    local st = Instance.new("UIStroke")
+    st.Color = color
+    st.Thickness = thickness or 1
+    st.Transparency = transparency or 0
+    st.Parent = inst
+    return st
+end
+
+local weaponNames = {
+    ["[Silencer]"] = true,
+    ["[Tactical Shotgun]"] = true,
+    ["[USP]"] = true,
+}
+
+local foodNames = {
+    ["[Bloxy Cola]"] = true,
+    ["[Pizza]"] = true,
+}
+
+local container = Shared.VisualsTabContainer
+if not container then return end
+
+for _, child in pairs(container:GetChildren()) do
+    child:Destroy()
+end
+
+local overlay = Instance.new("ScreenGui")
+overlay.Name = "SchmecktESPOverlay"
+overlay.IgnoreGuiInset = true
+overlay.ResetOnSpawn = false
+overlay.Parent = CoreGui
+
+local ROW_H = s(36)
+local TOGGLE_W = s(60)
+local TOGGLE_H = s(24)
+local FONT_LABEL = s(13)
+local CORNER_SM = s(8)
+local CORNER_PILL = s(999)
+
+local mainWrapper = Instance.new("Frame")
+mainWrapper.Name = "MainWrapper"
+mainWrapper.BackgroundTransparency = 1
+mainWrapper.Size = UDim2.new(1, -s(20), 1, -s(20))
+mainWrapper.Position = UDim2.new(0, s(10), 0, s(10))
+mainWrapper.Parent = container
+
+local layout = Instance.new("UIListLayout")
+layout.FillDirection = Enum.FillDirection.Vertical
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+layout.Padding = UDim.new(0, s(8))
+layout.Parent = mainWrapper
+
+local header = Instance.new("TextLabel")
+header.BackgroundColor3 = COL.Card2
+header.BorderSizePixel = 0
+header.Size = UDim2.new(1, 0, 0, s(38))
+header.Font = Enum.Font.GothamBold
+header.Text = "  ESP & Visuals"
+header.TextColor3 = COL.Text
+header.TextSize = s(14)
+header.TextXAlignment = Enum.TextXAlignment.Left
+header.ZIndex = 4
+header.LayoutOrder = 0
+header.Parent = mainWrapper
+corner(header, CORNER_SM)
+strokeUI(header, COL.Stroke2, 1, 0.35)
+
+local function createToggleRow(parent, text, order, sharedKey)
+    local row = Instance.new("Frame")
+    row.BackgroundColor3 = COL.Card
+    row.BorderSizePixel = 0
+    row.Size = UDim2.new(1, 0, 0, ROW_H)
+    row.ZIndex = 4
+    row.LayoutOrder = order or 0
+    row.Parent = parent
+    corner(row, CORNER_SM)
+    strokeUI(row, COL.Stroke2, 1, 0.4)
+
+    local label = Instance.new("TextLabel")
+    label.BackgroundTransparency = 1
+    label.Position = UDim2.new(0, s(10), 0, 0)
+    label.Size = UDim2.new(1, -(TOGGLE_W + s(20)), 1, 0)
+    label.Font = Enum.Font.GothamSemibold
+    label.Text = text
+    label.TextColor3 = COL.Text
+    label.TextSize = FONT_LABEL
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.ZIndex = 5
+    label.Parent = row
+
+    local pill = Instance.new("TextButton")
+    pill.AutoButtonColor = false
+    pill.AnchorPoint = Vector2.new(1, 0.5)
+    pill.Position = UDim2.new(1, -s(6), 0.5, 0)
+    pill.Size = UDim2.new(0, TOGGLE_W, 0, TOGGLE_H)
+    pill.Font = Enum.Font.GothamBold
+    pill.TextSize = s(10)
+    pill.TextColor3 = COL.Text
+    pill.ZIndex = 6
+    pill.Parent = row
+    corner(pill, CORNER_PILL)
+
+    local function refresh()
+        local on = Shared[sharedKey]
+        pill.BackgroundColor3 = on and COL.ToggleOn or COL.ToggleOff
+        pill.Text = on and "ON" or "OFF"
+    end
+    refresh()
+
+    pill.MouseButton1Click:Connect(function()
+        playClick()
+        Shared[sharedKey] = not Shared[sharedKey]
+        refresh()
+    end)
+
+    return {Refresh = refresh}
+end
+
+createToggleRow(mainWrapper, "Player Chams", 1, "EspPlayers")
+createToggleRow(mainWrapper, "Tracers", 2, "TracersEnabled")
+createToggleRow(mainWrapper, "ESP Weapons", 3, "EspWeapons")
+createToggleRow(mainWrapper, "ESP Food", 4, "EspFood")
+
+local lines = {}
+local function getLine()
+    for _, l in ipairs(lines) do
+        if not l.Visible then return l end
+    end
+    local line = Instance.new("Frame")
+    line.Name = "Tracer"
+    line.AnchorPoint = Vector2.new(0.5, 0.5)
+    line.BackgroundColor3 = COL.Purple
+    line.BorderSizePixel = 0
+    line.Parent = overlay
+    line.Visible = false
+    table.insert(lines, line)
+    return line
+end
+
+local padBillboards = {}
+
+local function ensurePadBillboard(pad, labelText, color)
+    if padBillboards[pad] then
+        padBillboards[pad].Enabled = true
+        return
+    end
+    local headPart = pad:FindFirstChild("Head") or pad:FindFirstChildWhichIsA("BasePart")
+    if not headPart then return end
+    local bb = Instance.new("BillboardGui")
+    bb.Name = "SchmecktPadESP"
+    bb.Adornee = headPart
+    bb.Size = UDim2.new(0, 200, 0, 30)
+    bb.StudsOffset = Vector3.new(0, 4, 0)
+    bb.AlwaysOnTop = true
+    bb.Parent = pad
+    local txt = Instance.new("TextLabel")
+    txt.Size = UDim2.new(1, 0, 1, 0)
+    txt.BackgroundTransparency = 1
+    txt.Text = labelText
+    txt.TextColor3 = color
+    txt.Font = Enum.Font.GothamBlack
+    txt.TextSize = 14
+    txt.TextStrokeTransparency = 0.3
+    txt.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    txt.Parent = bb
+    padBillboards[pad] = bb
+end
+
+local function removePadBillboard(pad)
+    if padBillboards[pad] then
+        padBillboards[pad]:Destroy()
+        padBillboards[pad] = nil
+    end
+end
+
+local function removeAllPadBillboards()
+    for pad, bb in pairs(padBillboards) do
+        pcall(function() bb:Destroy() end)
+    end
+    padBillboards = {}
+end
+
+local function removeAllHighlights()
+    for _, plr in pairs(Players:GetPlayers()) do
+        if plr.Character then
+            local hl = plr.Character:FindFirstChild("SchmecktHighlight")
+            if hl then hl:Destroy() end
+        end
+    end
+end
+
+local function cleanAllESP()
+    removeAllHighlights()
+    removeAllPadBillboards()
+    for _, line in ipairs(lines) do
+        line.Visible = false
+    end
+end
+
+local function getPadsFolder()
+    local m = Workspace:FindFirstChild("MAP")
+    if m and m:FindFirstChild("Pads") then return m.Pads end
+    return nil
+end
+
+local function updateESP()
+    for _, line in ipairs(lines) do line.Visible = false end
+
+    if not Shared.VisualPanel then
+        cleanAllESP()
+        return
+    end
+
+    if Shared.EspPlayers then
+        for _, plr in pairs(Players:GetPlayers()) do
+            if plr ~= lp and plr.Character then
+                local char = plr.Character
+                local root = char:FindFirstChild("HumanoidRootPart")
+                local hum = char:FindFirstChild("Humanoid")
+                if root and hum and hum.Health > 0 then
+                    if not char:FindFirstChild("SchmecktHighlight") then
+                        local hl = Instance.new("Highlight")
+                        hl.Name = "SchmecktHighlight"
+                        hl.FillColor = COL.Purple
+                        hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+                        hl.FillTransparency = 0.6
+                        hl.OutlineTransparency = 0.5
+                        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                        hl.Parent = char
+                    end
+                end
+            end
+        end
+    else
+        removeAllHighlights()
+    end
+
+    if Shared.TracersEnabled then
+        for _, plr in pairs(Players:GetPlayers()) do
+            if plr ~= lp and plr.Character then
+                local root = plr.Character:FindFirstChild("HumanoidRootPart")
+                local hum = plr.Character:FindFirstChild("Humanoid")
+                if root and hum and hum.Health > 0 then
+                    local vec, onScreen = Camera:WorldToViewportPoint(root.Position)
+                    if onScreen then
+                        local line = getLine()
+                        local startPos = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
+                        local endPos = Vector2.new(vec.X, vec.Y)
+                        local distance = (endPos - startPos).Magnitude
+                        local center = (startPos + endPos) / 2
+                        local angle = math.atan2(endPos.Y - startPos.Y, endPos.X - startPos.X)
+                        line.Size = UDim2.new(0, distance, 0, 1.5)
+                        line.Position = UDim2.new(0, center.X, 0, center.Y)
+                        line.Rotation = math.deg(angle)
+                        line.Visible = true
+                    end
+                end
+            end
+        end
+    end
+
+    local padsFolder = getPadsFolder()
+    if padsFolder then
+        if Shared.EspWeapons then
+            for _, pad in ipairs(padsFolder:GetChildren()) do
+                if weaponNames[pad.Name] then
+                    ensurePadBillboard(pad, pad.Name, Color3.fromRGB(255, 50, 50))
+                end
+            end
+        else
+            for _, pad in ipairs(padsFolder:GetChildren()) do
+                if weaponNames[pad.Name] then
+                    removePadBillboard(pad)
+                end
+            end
+        end
+
+        if Shared.EspFood then
+            for _, pad in ipairs(padsFolder:GetChildren()) do
+                if foodNames[pad.Name] then
+                    ensurePadBillboard(pad, pad.Name, Color3.fromRGB(50, 255, 100))
+                end
+            end
+        else
+            for _, pad in ipairs(padsFolder:GetChildren()) do
+                if foodNames[pad.Name] then
+                    removePadBillboard(pad)
+                end
+            end
+        end
+    end
+end
+
+local renderConn = RunService.RenderStepped:Connect(updateESP)
+table.insert(Shared.Connections[key], renderConn)
